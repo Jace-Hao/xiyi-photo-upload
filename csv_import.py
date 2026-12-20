@@ -62,6 +62,7 @@ class TaskRecord:
     status: str = "待执行"           # 待执行 / 进行中 / 成功 / 失败 / 跳过
     note: str = ""                  # 备注（校验问题或执行结果）
     duration: float = 0.0           # 执行耗时（秒）
+    force_upload: bool = False      # 数量不一致需二次完整上传，执行时绕过“已有照片跳过”
 
     @property
     def display_files(self):

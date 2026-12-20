@@ -1191,7 +1191,10 @@ class AutomationEngine:
         """通过调试协议执行一条记录（精准模式）；演练时执行完整“预检查”。"""
         cdp = self.cdp
         dry = self._dry()
-        skip_if_exists = bool(self.cfg["options"].get("skip_if_has_photos", True))
+        # 数量不一致的订单需二次完整上传，绕过“订单已有照片则跳过”的拦截
+        # dry 分支与正式分支共用该变量，标记后两者都走完整上传路径
+        skip_if_exists = (bool(self.cfg["options"].get("skip_if_has_photos", True))
+                          and not getattr(task, "force_upload", False))
         page = cdp.page()
         self.log(f"    当前页面：{PAGE_NAMES.get(page, '未知') if page else '未知'}")
         if page != "photo" or not cdp.has_photo_input():

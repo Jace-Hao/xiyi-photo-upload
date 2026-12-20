@@ -52,7 +52,7 @@ from ui_theme import PALETTE as C, FONTS, STATUS_COLORS, apply_theme
 import updater
 
 APP_TITLE = "洗衣管家 · 照片批量上传助手"
-VERSION = "1.12"
+VERSION = "1.14"
 
 _NO_WINDOW = 0x08000000  # subprocess.CREATE_NO_WINDOW
 
@@ -874,17 +874,28 @@ class App(tk.Tk):
             self.log(f"  · {issue}")
         if len(report.issues) > 20:
             self.log(f"  · ……其余 {len(report.issues) - 20} 条提示省略")
-        # 历史比对：与上次上传日志对比，成功过的条码直接标记「已上传」
+        # 历史比对：按「条码 + 照片数量」联合判定
+        #   数量一致 → 标记「已上传」跳过；数量不一致 → 保持「待执行」进行完整上传（二次上传）
         try:
-            hist, nfiles = load_uploaded_barcodes(self.result_dir)
-            if hist:
-                matched = match_tasks(self.tasks, hist)
-                if matched:
+            history, nfiles = load_uploaded_barcodes(self.result_dir)
+            if history:
+                uploaded, mismatch = match_tasks(self.tasks, history)
+                if uploaded or mismatch:
                     self._fill_tree()
-                    self.log(f"历史比对：在 {nfiles} 份历史结果中匹配到 {matched} 条已上传条码，"
-                             f"已标记「已上传」（本次执行将跳过这些条码，无需再次过系统对比）。")
-                    report.issues.append(f"历史比对：{matched} 条已上传（自动标记，不重复执行）")
-                    self.status.set(report.summary() + f"；已上传 {matched}")
+                    if uploaded:
+                        self.log(f"历史比对：在 {nfiles} 份历史结果中，{uploaded} 条条码的上传数量与历史一致，"
+                                 f"已标记「已上传」（本次执行将跳过，无需再次过系统对比）。")
+                        report.issues.append(f"历史比对：{uploaded} 条数量一致，已上传（不重复执行）")
+                    if mismatch:
+                        self.log(f"历史比对：{mismatch} 条条码的照片数量与历史不一致，已保持「待执行」，"
+                                 f"本次将进行完整上传（二次上传）。")
+                        report.issues.append(f"历史比对：{mismatch} 条数量不一致，需重新完整上传")
+                    extra = []
+                    if uploaded:
+                        extra.append(f"已上传 {uploaded}")
+                    if mismatch:
+                        extra.append(f"待重传 {mismatch}")
+                    self.status.set(report.summary() + ("；" + "；".join(extra) if extra else ""))
         except Exception as e:
             self.log(f"[警告] 历史比对失败（不影响导入）：{e}")
         # 自动保存最近清单路径到配置（方便下次）
