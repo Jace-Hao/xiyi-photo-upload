@@ -727,7 +727,7 @@ class AutomationEngine:
         if not cdp_cfg.get("enabled", True):
             self.log("调试模式已在配置中关闭，使用图像/坐标模式。")
             return False
-        port = int(cdp_cfg.get("port", 9222))
+        port = int(cdp_cfg.get("port", 9223))
         app = CDPApp(port, routes=cdp_cfg.get("routes"))
         ok, info = app.connect()
         if ok:

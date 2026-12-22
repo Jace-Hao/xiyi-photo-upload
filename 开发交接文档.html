@@ -174,7 +174,7 @@ a{color:var(--accent);text-decoration:underline;text-decoration-color:rgba(46,93
 <li><strong>这是什么</strong>：Windows 桌面自动化工具。输入一份导出清单（CSV：衣物条码 + 照片文件夹路径），自动操作门店管理软件「洗衣管家」批量上传照片，并输出执行结果。v1.8 起内置在线更新。</li>
 <li><strong>技术栈</strong>：Python 3.14 + Tkinter(GUI) + PyAutoGUI + Chrome DevTools Protocol（WebSocket）+ Win32 消息/窗口 API；分发用 PyInstaller(onedir) + Inno Setup。</li>
 <li><strong>两种运行模式</strong>：
-  1. <strong>CDP 精准模式（首选）</strong>：通过洗衣管家的 Chromium 调试端口（9222）做页面级控制；
+  1. <strong>CDP 精准模式（首选）</strong>：通过洗衣管家的 Chromium 调试端口（9223）做页面级控制；
   2. <strong>图像锚点/坐标模式（兜底）</strong>：截图模板匹配 + 坐标点击（调试端口不可用时自动切换）。</li>
 <li><strong>最重要的一条经验（务必先读 §4.3）</strong>：洗衣管家以<strong>管理员权限</strong>运行，本工具也必须以<strong>管理员权限</strong>运行（打包参数 <code>--uac-admin</code>）。权限不同级时，Windows 会<strong>静默拦截</strong>所有自动化操作。</li>
 <li><strong>两条环境红线</strong>：① <code>D:\洗衣管家上传助手</code> 是门店在用的<strong>真实安装目录</strong>，任何脚本/流程<strong>不得</strong>把它当测试残留清理；② 工作区 <code>.openclaw\tmp</code> 是与其它任务共享的<strong>易失暂存区</strong>，会被定期清空，重要产物不要放那里。</li>
@@ -286,7 +286,7 @@ a{color:var(--accent);text-decoration:underline;text-decoration-color:rgba(46,93
 </tbody>
 </table>
 <h3 id="22-cdp">2.2 单条订单的完整流程（CDP 精准模式）</h3>
-<pre><code>[1] 连接调试端口 9222：HTTP GET /json 找到页面 target → WebSocket 连接
+<pre><code>[1] 连接调试端口 9223：HTTP GET /json 找到页面 target → WebSocket 连接
 [2] 导航到拍照页（路由：#/clothManage/photograph?...）
 [3] DOM 级输入条码（native setter + input/change 事件）→ 点击「查询/确认」
 [4] 等订单数据刷新（页面出现该条码）→ 统计已有照片数（OSS 图源去重计数）
@@ -351,7 +351,7 @@ a{color:var(--accent);text-decoration:underline;text-decoration-color:rgba(46,93
 <tr>
 <td><code>cdp</code></td>
 <td><code>enabled</code> / <code>port</code></td>
-<td>精准模式开关 / 调试端口（9222）</td>
+<td>精准模式开关 / 调试端口（默认 9223；界面底部【调试端口】按钮可修改并测试连接，保存时同步写入 config.json 与调试启动脚本）</td>
 </tr>
 <tr>
 <td></td>
@@ -387,8 +387,8 @@ a{color:var(--accent);text-decoration:underline;text-decoration-color:rgba(46,93
 </blockquote>
 <h3 id="41-cdp-cefsharp">4.1 CDP 精准模式（洗衣管家是 CefSharp 应用）</h3>
 <ul>
-<li><strong>启用方式</strong>：软件带参数启动 <code>--remote-debugging-port=9222</code>（本机桌面快捷方式已自带）。</li>
-<li><strong>连接</strong>：<code>http://127.0.0.1:9222/json</code> 取 target → WebSocket 地址 → <code>Runtime.evaluate</code> / <code>Input.*</code> / <code>DOM.*</code> 可用。</li>
+<li><strong>启用方式</strong>：软件带参数启动 <code>--remote-debugging-port=9223</code>（本机桌面快捷方式已自带）。</li>
+<li><strong>连接</strong>：<code>http://127.0.0.1:9223/json</code> 取 target → WebSocket 地址 → <code>Runtime.evaluate</code> / <code>Input.*</code> / <code>DOM.*</code> 可用。</li>
 <li><strong>页面路由</strong>：首页 <code>#/</code>、更多页 <code>#/more?id=9</code>、拍照页 <code>#/clothManage/photograph?moduleid=3&amp;templetid=3007&amp;layoutType=1</code>。</li>
 <li><strong>页面关键元素</strong>：</li>
 <li>「上传图片」按钮：<code>p.upload_btn</code>（<strong>注意：按钮含一个图标子节点</strong>，"叶子文本"式查找会找不到，用选择器）；</li>
@@ -430,8 +430,8 @@ a{color:var(--accent);text-decoration:underline;text-decoration-color:rgba(46,93
 </ul>
 <h3 id="44">4.4 调试模式自动保障（每次运行前）</h3>
 <ul>
-<li>执行前自动检查 9222 端口；不可用时按需处理：
-  1. 软件未启动 → 自动 <code>Popen([exe, "--remote-debugging-port=9222"])</code> + 等端口就绪；
+<li>执行前自动检查 9223 端口；不可用时按需处理：
+  1. 软件未启动 → 自动 <code>Popen([exe, "--remote-debugging-port=9223"])</code> + 等端口就绪；
   2. 软件开着但无调试参数 → 确认后自动重启（正常关闭 → 6 秒未退出自动 <code>taskkill /F</code> → 带参重启，最多两次尝试）。</li>
 <li>实现要点：等待期间用事件泵刷新界面（防"卡死"观感）；<code>tasklist/taskkill</code> 子进程调用加 <code>CREATE_NO_WINDOW</code>（防黑窗）。</li>
 <li><code>启动洗衣管家-调试模式.bat</code> 可手动以调试模式拉起软件。</li>
@@ -556,7 +556,7 @@ a{color:var(--accent);text-decoration:underline;text-decoration-color:rgba(46,93
 <tbody>
 <tr>
 <td>洗衣管家</td>
-<td><code>D:\Blending_Release-6.1.17\xygjwinapp.exe</code>（桌面快捷方式 <code>E:\桌面\xygjwinapp.exe.lnk</code>，已带 <code>--remote-debugging-port=9222</code>）</td>
+<td><code>D:\Blending_Release-6.1.17\xygjwinapp.exe</code>（桌面快捷方式 <code>E:\桌面\xygjwinapp.exe.lnk</code>，已带 <code>--remote-debugging-port=9223</code>）</td>
 </tr>
 <tr>
 <td>工具源码</td>
@@ -654,6 +654,11 @@ a{color:var(--accent);text-decoration:underline;text-decoration-color:rgba(46,93
 <td>09-22</td>
 <td><strong>更新下载升级</strong>：秒级自动切国内加速、换源断点续传、SHA256 校验、线路扩至 7 条</td>
 </tr>
+<tr>
+<td>v1.15</td>
+<td>12-22</td>
+<td><strong>调试端口 9222 → 9223</strong>；新增界面【调试端口】设置（校验/测试连接/保存 config.json/同步调试脚本）</td>
+</tr>
 </tbody>
 </table>
 <blockquote>
@@ -689,7 +694,7 @@ a{color:var(--accent);text-decoration:underline;text-decoration-color:rgba(46,93
 <td>软件是否处于可操作状态；看重试日志；极端情况手动点一下软件窗口</td>
 </tr>
 <tr>
-<td>连接不上 9222</td>
+<td>连接不上 9223</td>
 <td>洗衣管家是否带调试参数运行；用 <code>启动洗衣管家-调试模式.bat</code> 手动拉起；检查端口占用</td>
 </tr>
 <tr>

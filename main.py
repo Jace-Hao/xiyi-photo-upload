@@ -16,6 +16,7 @@ import sys
 import time
 import json
 import queue
+import re
 import subprocess
 import threading
 import traceback
@@ -52,7 +53,7 @@ from ui_theme import PALETTE as C, FONTS, STATUS_COLORS, apply_theme
 import updater
 
 APP_TITLE = "洗衣管家 · 照片批量上传助手"
-VERSION = "1.14"
+VERSION = "1.15"
 
 _NO_WINDOW = 0x08000000  # subprocess.CREATE_NO_WINDOW
 
@@ -400,6 +401,9 @@ class App(tk.Tk):
         self.btn_calib.pack(side="left")
         self.lbl_calib_off = tk.Label(calib_holder, text="坐标校准已停用（当前为精准模式）",
                                       bg=C["bg"], fg=C["muted"], font=FONTS["small"])
+        self.btn_port = ttk.Button(bottom, text="调试端口…", style="Ghost.TButton",
+                                   command=self.on_port_settings)
+        self.btn_port.pack(side="left", padx=(10, 0))
         ttk.Button(bottom, text="打开配置文件", style="Ghost.TButton",
                    command=self.on_open_config).pack(side="left", padx=(10, 0))
         ttk.Button(bottom, text="打开输出文件夹", style="Ghost.TButton",
@@ -590,6 +594,8 @@ class App(tk.Tk):
         """精准模式启用时隐藏坐标校准入口；兼容模式下恢复显示。"""
         cdp_on = bool(self.cfg.get("cdp", {}).get("enabled", True))
         try:
+            port = int(self.cfg.get("cdp", {}).get("port", 9223))
+            self.btn_port.configure(text=f"调试端口 {port}…")
             if cdp_on:
                 self.btn_calib.pack_forget()
                 self.lbl_calib_off.pack(side="left", padx=(6, 0))
@@ -606,10 +612,11 @@ class App(tk.Tk):
             pass
 
     # ================= 调试模式保障（每次运行前） =================
-    def _cdp_port_alive(self):
-        """检查洗衣管家调试端口是否可用。"""
+    def _cdp_port_alive(self, port=None):
+        """检查洗衣管家调试端口是否可用（port 省略时取当前配置）。"""
         cdp_cfg = self.cfg.get("cdp", {}) or {}
-        port = int(cdp_cfg.get("port", 9222))
+        if port is None:
+            port = int(cdp_cfg.get("port", 9223))
         try:
             data = json.load(urllib.request.urlopen(
                 f"http://127.0.0.1:{port}/json", timeout=2))
@@ -672,9 +679,9 @@ class App(tk.Tk):
                 self._pump_events()
         return False
 
-    def _launch_app_debug(self, exe, app_dir):
-        """以调试参数启动洗衣管家。"""
-        subprocess.Popen([exe, "--remote-debugging-port=9222"], cwd=app_dir)
+    def _launch_app_debug(self, exe, app_dir, port):
+        """以调试参数启动洗衣管家（端口跟随配置）。"""
+        subprocess.Popen([exe, f"--remote-debugging-port={port}"], cwd=app_dir)
 
     def _pump_events(self):
         """立即把日志刷到界面（避免长流程时“看起来卡死”）。"""
@@ -749,6 +756,7 @@ class App(tk.Tk):
 
         exe = cdp_cfg.get("app_exe") or r"D:\Blending_Release-6.1.17\xygjwinapp.exe"
         app_dir = cdp_cfg.get("app_dir") or os.path.dirname(exe)
+        port = int(cdp_cfg.get("port", 9223))
         wait_s = float(cdp_cfg.get("start_wait", 30))
         force_restart = bool(cdp_cfg.get("force_restart", True))
 
@@ -788,9 +796,9 @@ class App(tk.Tk):
         # ---- 第二段：带参启动（最多两次尝试）----
         for attempt in (1, 2):
             try:
-                self.log(f"正在启动洗衣管家（调试模式，第 {attempt} 次）…")
+                self.log(f"正在启动洗衣管家（调试模式，端口 {port}，第 {attempt} 次）…")
                 self._pump_events()
-                self._launch_app_debug(exe, app_dir)
+                self._launch_app_debug(exe, app_dir, port)
             except Exception as e:
                 self.log(f"启动失败（{e}）。")
                 self._pump_events()
@@ -813,7 +821,7 @@ class App(tk.Tk):
                 self._pump_events()
                 try:
                     from cdp_control import CDPApp
-                    cdp_app = CDPApp(int(cdp_cfg.get("port", 9222)), routes=cdp_cfg.get("routes"))
+                    cdp_app = CDPApp(port, routes=cdp_cfg.get("routes"))
                     ok2, _info = cdp_app.connect()
                     if ok2:
                         r_end = time.time() + 15
@@ -932,6 +940,126 @@ class App(tk.Tk):
             open_calibration(self, BASE_DIR, self.cfg, on_saved=_saved)
         except Exception as e:
             messagebox.showerror("校准工具错误", str(e))
+
+    # ================= 调试端口设置 =================
+    @staticmethod
+    def _parse_port(text):
+        """校验并解析端口号（1~65535 的纯数字）。"""
+        s = str(text).strip()
+        if not s.isdigit():
+            raise ValueError("端口号必须是纯数字")
+        port = int(s)
+        if not (1 <= port <= 65535):
+            raise ValueError("端口号需在 1 ~ 65535 之间")
+        return port
+
+    def on_port_settings(self):
+        """弹窗修改调试端口：写入 config.json，并可同步更新调试启动脚本。"""
+        if getattr(self, "worker", None) and self.worker.is_alive():
+            messagebox.showinfo("提示", "正在执行任务，请先停止后再修改调试端口。")
+            return
+
+        cdp_cfg = self.cfg.get("cdp", {}) or {}
+        cur_port = int(cdp_cfg.get("port", 9223))
+        bat_path = os.path.join(BASE_DIR, "启动洗衣管家-调试模式.bat")
+        has_bat = os.path.isfile(bat_path)
+
+        win = tk.Toplevel(self)
+        win.title("调试端口设置")
+        win.configure(bg=C["surface"])
+        win.resizable(False, False)
+        win.transient(self)
+        win.grab_set()
+        w, h = 450, 268
+        try:
+            x = self.winfo_x() + (self.winfo_width() - w) // 2
+            y = self.winfo_y() + (self.winfo_height() - h) // 2
+            win.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
+        except Exception:
+            win.geometry(f"{w}x{h}")
+
+        head = tk.Frame(win, bg=C["surface"])
+        head.pack(fill="x", padx=18, pady=(14, 0))
+        tk.Label(head, text="洗衣管家调试端口", bg=C["surface"], fg=C["ink"],
+                 font=FONTS["card"]).pack(anchor="w")
+        tk.Label(head,
+                 text="洗衣管家需以 --remote-debugging-port=<端口> 启动；\n"
+                      "修改后保存，下次执行时生效。",
+                 bg=C["surface"], fg=C["muted"], font=FONTS["small"],
+                 justify="left").pack(anchor="w", pady=(5, 0))
+
+        row = tk.Frame(win, bg=C["surface"])
+        row.pack(fill="x", padx=18, pady=(12, 0))
+        tk.Label(row, text="端口号：", bg=C["surface"], fg=C["ink_2"],
+                 font=FONTS["ui"]).pack(side="left")
+        var_port = tk.StringVar(value=str(cur_port))
+        ent = ttk.Entry(row, textvariable=var_port, width=10, font=FONTS["ui"])
+        ent.pack(side="left")
+        ent.focus_set()
+        ent.select_range(0, "end")
+        lbl_test = tk.Label(win, text="", bg=C["surface"], fg=C["muted"],
+                            font=FONTS["small"], anchor="w")
+        lbl_test.pack(fill="x", padx=18, pady=(6, 0))
+
+        def _test():
+            try:
+                p = self._parse_port(var_port.get())
+            except ValueError as e:
+                lbl_test.configure(text=str(e), fg=C["danger"])
+                return
+            lbl_test.configure(text="正在检测…", fg=C["muted"])
+            win.update_idletasks()
+            if self._cdp_port_alive(p):
+                lbl_test.configure(text=f"端口 {p} 已连通", fg=C["accent"])
+            else:
+                lbl_test.configure(text=f"端口 {p} 未连通（洗衣管家可能未以该端口启动）",
+                                   fg=C["warn"])
+
+        ttk.Button(row, text="测试连接", style="Secondary.TButton",
+                   command=_test).pack(side="left", padx=(10, 0))
+
+        var_sync = tk.BooleanVar(value=True)
+        if has_bat:
+            tk.Checkbutton(win, text="同步修改「启动洗衣管家-调试模式.bat」中的端口参数",
+                           variable=var_sync, bg=C["surface"], fg=C["ink_2"],
+                           activebackground=C["surface"], font=FONTS["small"],
+                           anchor="w").pack(fill="x", padx=18, pady=(2, 0))
+
+        def _save():
+            try:
+                p = self._parse_port(var_port.get())
+            except ValueError as e:
+                messagebox.showerror("端口无效", str(e), parent=win)
+                return
+            self.cfg.setdefault("cdp", {})["port"] = p
+            try:
+                save_config(BASE_DIR, self.cfg)
+            except Exception as e:
+                messagebox.showerror("保存失败", f"无法写入 config.json：{e}", parent=win)
+                return
+            if has_bat and var_sync.get():
+                try:
+                    with open(bat_path, "r", encoding="utf-8") as f:
+                        txt = f.read()
+                    new_txt, n = re.subn(r"--remote-debugging-port=\d+",
+                                         f"--remote-debugging-port={p}", txt)
+                    if n:
+                        with open(bat_path, "w", encoding="utf-8") as f:
+                            f.write(new_txt)
+                except Exception as e:
+                    self._append_log(f"[警告] 同步调试启动脚本失败：{e}")
+            self._apply_mode_ui()
+            self._append_log(f"调试端口已设置为 {p}（已保存到 config.json，下次执行生效）。")
+            win.destroy()
+
+        btns = tk.Frame(win, bg=C["surface"])
+        btns.pack(fill="x", padx=18, pady=(10, 14))
+        ttk.Button(btns, text="取消", style="Ghost.TButton",
+                   command=win.destroy).pack(side="right")
+        ttk.Button(btns, text="保存", style="Primary.TButton",
+                   command=_save).pack(side="right", padx=(8, 0))
+        win.bind("<Return>", lambda _e: _save())
+        win.bind("<Escape>", lambda _e: win.destroy())
 
     def on_open_config(self):
         self._open_path(os.path.join(BASE_DIR, "config.json"))

@@ -3,7 +3,7 @@
 cdp_control.py — 通过 Chromium 调试协议（CDP）精准控制「洗衣管家」
 ================================================================
 洗衣管家使用 CefSharp（Chromium 内核）；当它以
-    xygjwinapp.exe --remote-debugging-port=9222
+    xygjwinapp.exe --remote-debugging-port=9223
 启动时（本机桌面快捷方式已自带该参数），本模块可以：
   1. 精确识别当前页面（按路由）——不依赖截图与坐标；
   2. 在「拍照页」输入条码并触发查询；
@@ -34,7 +34,7 @@ class CDPError(Exception):
 
 
 class CDPApp:
-    def __init__(self, port=9222, routes=None):
+    def __init__(self, port=9223, routes=None):
         self.port = int(port)
         self.routes = dict(DEFAULT_ROUTES)
         if routes:

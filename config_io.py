@@ -22,11 +22,11 @@ def default_config():
             "coords_mode": "window"             # window=窗口相对坐标；absolute=屏幕绝对坐标
         },
         "cdp": {
-            # 调试端口精准模式：洗衣管家以 --remote-debugging-port=9222 启动时可用
+            # 调试端口精准模式：洗衣管家以 --remote-debugging-port=9223 启动时可用
             # 每次运行前会自动确保调试模式：未启动→自动带参数启动；已启动但无参数→询问后重启
             "enabled": True,
             "auto_start": True,            # 每次运行前自动保障调试模式
-            "port": 9222,
+            "port": 9223,
             "app_exe": "D:\\Blending_Release-6.1.17\\xygjwinapp.exe",
             "app_dir": "D:\\Blending_Release-6.1.17",
             "start_wait": 30,               # 启动后等待调试端口就绪的最长秒数
